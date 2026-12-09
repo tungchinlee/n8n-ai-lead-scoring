@@ -1,0 +1,250 @@
+{
+  "name": "AI Lead Scoring: Form to Sheets + Slack",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## AI Lead Scoring: Form to Sheets + Slack\n\n**What it does:** your website form POSTs to this webhook. AI scores the lead 1-10 and writes a one-line reason. Every lead goes to Google Sheets; leads scoring 7+ also ping your Slack channel.\n\n**Setup (10 min):**\n1. Copy the webhook Production URL into your form (Typeform, Tally, Webflow, your own site)\n2. Edit *Score lead*: describe your ideal customer\n3. Sheet headers: name | email | company | message | score | reason | received_at\n4. Connect OpenAI, Google Sheets, Slack; pick sheet + channel",
+        "width": 460,
+        "height": 460,
+        "color": 4
+      },
+      "id": "78bdacc0-12be-47bd-a23f-771f91c3b484",
+      "name": "Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -520,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "new-lead",
+        "options": {}
+      },
+      "id": "c4c75b9d-7ed4-4560-b834-e9f5bb71ec07",
+      "name": "Form webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "52801608-124c-4ee8-829d-fd817d52d01c"
+    },
+    {
+      "parameters": {
+        "text": "=Ideal customer: [DESCRIBE YOUR IDEAL CUSTOMER, e.g. B2B companies with 10-200 staff that need X].\nScore this inbound lead from 1 (spam / bad fit) to 10 (perfect fit, ready to buy).\n\nLead:\n{{ JSON.stringify($json.body, null, 2) }}",
+        "attributes": {
+          "attributes": [
+            {
+              "name": "score",
+              "type": "number",
+              "description": "Fit score from 1 to 10",
+              "required": true
+            },
+            {
+              "name": "reason",
+              "type": "string",
+              "description": "One short sentence explaining the score",
+              "required": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "ee5c9967-77f9-4669-90b8-2309d36c2b84",
+      "name": "Score lead",
+      "type": "@n8n/n8n-nodes-langchain.informationExtractor",
+      "typeVersion": 1.2,
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-5-mini"
+        },
+        "options": {
+          "temperature": 0.2
+        }
+      },
+      "id": "b960b1f8-da2c-4e80-bd0f-369df004cc9d",
+      "name": "OpenAI Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        340,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const b = $('Form webhook').first().json.body || {};\nconst o = $input.first().json.output || {};\nreturn [{ json: {\n  name: b.name || b.full_name || '',\n  email: b.email || '',\n  company: b.company || b.company_name || '',\n  message: b.message || b.notes || '',\n  score: Number(o.score) || 0,\n  reason: o.reason || '',\n  received_at: new Date().toISOString(),\n}}];"
+      },
+      "id": "8afc822e-ff2d-47aa-8d71-b5f11cff4a78",
+      "name": "Build row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        540,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "ba6b5ede-9052-4062-93ba-ebf9a3e2d999",
+      "name": "Save to sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        780,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "324f7000-c9c5-40cb-b577-47c5b0910e3e",
+              "leftValue": "={{ $json.score }}",
+              "rightValue": 7,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a82305c6-81ff-492d-848c-b0ddb16ac9cb",
+      "name": "Hot lead?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        780,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "text": "=:fire: Hot lead ({{ $json.score }}/10): {{ $json.name }} <{{ $json.email }}> from {{ $json.company }}\n{{ $json.reason }}",
+        "otherOptions": {}
+      },
+      "id": "0a91cd96-2556-407a-936c-e476f950e21b",
+      "name": "Alert Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        1020,
+        100
+      ]
+    }
+  ],
+  "connections": {
+    "Form webhook": {
+      "main": [
+        [
+          {
+            "node": "Score lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Score lead": {
+      "main": [
+        [
+          {
+            "node": "Build row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build row": {
+      "main": [
+        [
+          {
+            "node": "Save to sheet",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Hot lead?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hot lead?": {
+      "main": [
+        [
+          {
+            "node": "Alert Slack",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Score lead",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
